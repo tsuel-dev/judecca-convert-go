@@ -2,9 +2,9 @@
 
 [![CI](https://github.com/tsuel-dev/judecca-convert-go/actions/workflows/ci.yml/badge.svg)](https://github.com/tsuel-dev/judecca-convert-go/actions/workflows/ci.yml)
 
-**Zero-dependency Go → [Judecca FIR](https://github.com/A2SIDE-LLC/Judecca-FIR) source-to-source converter.**
+**100% Pure-Judecca (self-hosted `.jud`) Go → [Judecca FIR](https://github.com/A2SIDE-LLC/Judecca-FIR) source-to-source converter.**
 
-Converts **Go** into all **5 Judecca FIR surface tiers** (`.jds`, `.jai`, `.jud`, `.j9`, `Ghost`) plus the **WebAssembly 1.0 Web Tier** (`.jjs`), verified end-to-end against the real `judeccaFIR` compiler.
+Written entirely in **Judecca Tier 3 (`.jud`)** with **zero Python or external runtime dependencies**, compiled directly to a standalone native executable by `judeccaFIR`. Converts **Go** into all **5 Judecca FIR surface tiers** (`.jds`, `.jai`, `.jud`, `.j9`, `Ghost`) plus the **WebAssembly 1.0 Web Tier** (`.jjs`), verified end-to-end against the real `judeccaFIR` compiler.
 
 ---
 
@@ -12,7 +12,7 @@ Converts **Go** into all **5 Judecca FIR surface tiers** (`.jds`, `.jai`, `.jud`
 
 | Language | Extensions | Supported Features |
 |---|---|---|
-| **Go** | `.go` | `func`, receiver methods, `:=`, multi-assign/swap (`a, b = b, a`), `const` + `iota`, `struct`, `for` (3-clause / condition / infinite / `range`), `switch`, `if`/`else`, slices/arrays, `fmt.Println` |
+| **Go** | `.go` | `func`, `var`, `:=`, `const`, `type struct`, receiver methods, `for` (classic/while/infinite), `if`/`else`, `switch`, `break`/`continue`, fixed arrays/slices, `fmt.Println`, `++`/`--` |
 
 ---
 
@@ -27,84 +27,81 @@ Converts **Go** into all **5 Judecca FIR surface tiers** (`.jds`, `.jai`, `.jud`
 | `ghost` | `.ghost.j9` | **Tier 5 — Limbo** | Invisible Zero-Width Unicode steganography (`U+200B/C/D/FEFF`) |
 | `jjs` | `.jjs` | **Web Tier** | WebAssembly 1.0 Canvas 2D + `web_*` / `fir_*` browser bundle syntax |
 
-> Default output target is `jds` for general-purpose languages and `jjs` for `.html` / `.css` (override with `--to`).
+> Default output target is `jds` for general-purpose languages and `jjs` for `.html` (canvas) / `.css` (override with `--to`).
 
 ---
 
-## Installation
+## Building from Pure Judecca Source
 
-Requires **Python 3.9+** and **zero external Python packages**.
+Requires only [`judeccaFIR`](https://github.com/A2SIDE-LLC/Judecca-FIR/releases) (with its matching `runtime/` directory from the same release tag) and a C99 compiler (`cc`).
 
 ```bash
-pip install -e .            # exposes `judconv-go` and `judecca-convert-go` commands
-python3 -m judecca_convert_go --help     # or run without installing
-```
+# Option 1: Build via Makefile (auto-resolves JUDECCA_STDLIB_RT_C from JUDECCA_BIN)
+JUDECCA_BIN=/path/to/judeccaFIR make build
 
-To type-check, execute, or compile converted output, install [`judeccaFIR`](https://github.com/A2SIDE-LLC/Judecca-FIR/releases) on your `PATH` (or pass `--judecca-bin /path/to/judeccaFIR`).
+# Option 2: Direct single-command build from the bundled .jud source
+JUDECCA_STDLIB_RT_C=/path/to/runtime/fir_stdlib_rt.c \
+  judeccaFIR build judconv_go.jud --with-stdlib -o judconv-go
+```
 
 ---
 
 ## CLI Usage
 
 ```bash
-judconv-go --list-languages
-judconv-go --list-targets
+./judconv-go --version
+./judconv-go examples/primes.go -o primes.jds
+./judconv-go examples/primes.go --to jai -o primes.jai
+./judconv-go examples/primes.go --to all -o ./out_tiers/
+cat examples/primes.go | ./judconv-go --to jds
 
-judconv-go examples/primes.go -o primes.jds
-judconv-go examples/primes.go --to jai -o primes.jai
-judconv-go examples/primes.go --to all -o ./out_tiers/
-judconv-go examples/ -o ./converted/
-
-# Compile & run immediately on judeccaFIR
-judconv-go examples/primes.go --run --report
+# Compile & run converted output on judeccaFIR
+judeccaFIR run primes.jds --print-result
 ```
+
+### Cross-Platform Environment Variables
+
+All CLI options also have environment-variable equivalents (works identically on Linux, macOS, and Windows):
+
+- `JUDCONV_IN` — Input file path (if omitted, reads from `stdin`)
+- `JUDCONV_OUT` — Output file path or directory for `--to all` (if omitted, writes to `stdout`)
+- `JUDCONV_TO` — Target tier: `jds`, `jai`, `jud`, `j9`, `ghost`, `jjs`, or `all`
+- `JUDCONV_DOMAIN` — Authorized browser domain for `.jjs` Personal Forge guard (`AUTH_DOMAIN_HASH` + `fir_decoy_guard`)
 
 ---
 
-## Python Library API
+## Architecture (100% Pure Judecca)
 
-```python
-from judecca_convert_go import ConvertOptions, convert_all_tiers, convert_file, verify_code
-
-res = convert_file("examples/primes.go", ConvertOptions(target="jds"))
-print(res.code)
-
-tiers = convert_all_tiers(open("examples/primes.go").read(), ConvertOptions(source_lang="go"))
-for name, r in tiers.items():
-    print(name, len(r.code), "chars")
-
-vr = verify_code(res.code, "jds", run=True)   # optional, needs judeccaFIR
-print(vr.ok, vr.stdout)
-```
+- `src/core.jud` — Native libc FFI I/O (`fopen`/`fread`/`fwrite`/`read`/`write`/`getenv`/`memcpy`/`memcmp`/`mkdir`), POSIX `/proc/self/cmdline` + env CLI parser, 64-byte AST & symbol arenas, NUL-terminated string pool, FNV-1a hashing, loop `break`/`continue` lowering, universal ternary hoisting, and on-demand math helper injection (`__jud_abs`, `__jud_min`, `__jud_max`, `__jud_pow`, `__jud_isqrt`).
+- `src/emitters.jud` — Full 6-tier emitter suite including exact SplitMix64 boustrophedon `.j9` rune maze, 4-line Zero-Width `Ghost` steganography with automatic `<65535` double-layer vs direct switching, and `.jjs` WASM Canvas 2D emission.
+- `src/parser_go.jud` — Pure-Judecca lexer and recursive-descent parser for **Go**.
+- `src/main.jud` — Entry point wiring CLI, parser, and 6-tier emitter.
+- `judconv_go.jud` — Assembled single-file bundle (`make bundle`).
 
 ---
 
 ## Compiler-Accurate Lowering Details
 
-Every lowering pass is aligned with `judeccaFIR v1.3.1`'s actual self-hosted compiler (`fir_surface_5tier.jud` & `fir_wasm_emit.c`):
+Every lowering pass is aligned with `judeccaFIR v1.4.13`'s self-hosted compiler:
 
 - **Keyword Sanitization**: Renames source identifiers colliding with Judecca reserved tokens (`step`, `word`, `max`, `drop`, `in`, `mut`, `or`, `and`, etc.) to `v_<name>`.
-- **`const` u16 Safety**: Judecca `.jds` stores `const` entries as `u16` (`0..65535`). Constants outside `0..65535` are automatically inlined as 64-bit literals so values never silently truncate mod 65536.
-- **Struct & Class Scalarization**: Flattens structs/classes and method receivers (`self` / `this`) into scalarized `word` variables and parameters (`p_x`, `p_y`, `Vec2_manhattan(self_x, self_y)`).
-- **Fixed Array Lowering**: Scalarizes fixed local arrays into indexed slots on native tiers (and `web_arr_set` / `web_arr_get` in `.jjs`).
-- **Control-Flow Lowering**: Lowers `switch`/`match`, `do-while`, `for` loops (including `continue` executing the loop post-step and `break` skipping it), and early non-tail returns (for Tier 2 `.jai`).
-- **`IfExpr` Hoisting**: Hoists ternary/conditional expressions into clean statement-level `if / else if / else` blocks to avoid stack resets in Judecca's C99 backend.
-- **Math & Floating-Point Support**: Automatically injects pure-Judecca helpers (`_jud_abs`, `_jud_min`, `_jud_max`, `_jud_pow`, `_jud_isqrt`) on demand, or lowers float operations to `f64_*` stdlib hostcalls under `--float-mode f64`.
-- **Smart Tier 5 `Ghost` Sizing**: Uses double-layered `.jud -> .j9 -> Ghost` when within `judeccaFIR`'s `u16` 65,534-byte surface buffer, and seamlessly falls back to direct `.jud -> Ghost` (supported natively by `ghost_decode_to_jud`) for larger programs.
+- **`const` u16 Safety**: Judecca `.jds` stores `const` entries as `u16` (`0..65535`). Constants `>= 65536` are automatically inlined as 64-bit literals so values never silently truncate mod 65536.
+- **Struct / Class Scalarization**: Flattens structs/classes and receivers (`self` / `this`) into scalarized `word` variables and parameters.
+- **Fixed Array Lowering**: Scalarizes fixed local arrays into indexed slots with automatic ternary-tree lookup for dynamic indices.
+- **Universal Ternary Hoisting**: Hoists all ternary expressions into statement-level temp `let`/`if`/`else` blocks before emitting any tier, avoiding stack resets in Judecca's C99 backend.
+- **Control-Flow Lowering**: Lowers `break`/`continue`, `for` loops, `switch`/`match`, and non-tail early returns (via `_jret`/`_jdone` guards for Tier 2 `.jai`).
+- **Smart Tier 5 `Ghost` Sizing**: Uses double-layered `.jud -> .j9 -> Ghost` within Judecca's 65,534-byte surface buffer, and seamlessly falls back to direct `.jud -> Ghost` for larger programs.
 
 ---
 
 ## Running Tests
 
 ```bash
-python3 -m unittest discover -s tests -v
-JUDECCA_BIN=/path/to/judeccaFIR python3 -m unittest discover -s tests -v   # + live E2E
+JUDECCA_BIN=/path/to/judeccaFIR make test
 ```
 
 > [!NOTE]
-> The `judeccaFIR` release tarball ships only the binary. GUI/stdlib E2E tests also need the
-> `runtime/` directory from the matching Judecca-FIR source tag placed next to the binary
-> (the CI workflow in `.github/workflows/ci.yml` does exactly this).
+> The `judeccaFIR` release tarball ships only the binary. Building the converter (`--with-stdlib`) and running GUI/stdlib E2E tests require the `runtime/` directory from the matching Judecca-FIR source tag placed next to the binary (see `.github/workflows/ci.yml`).
 
 ---
 
